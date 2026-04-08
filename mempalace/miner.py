@@ -75,6 +75,18 @@ SKIP_FILENAMES = {
     "package-lock.json",
 }
 
+# Sensitive file defaults are imported from config module
+from .config import (
+    DEFAULT_SENSITIVE_FILENAMES,
+    DEFAULT_SENSITIVE_EXTENSIONS,
+    DEFAULT_SENSITIVE_PATTERNS,
+)
+
+# Module-level defaults for backward compatibility and standalone use
+SENSITIVE_FILENAMES = set(DEFAULT_SENSITIVE_FILENAMES)
+SENSITIVE_EXTENSIONS = set(DEFAULT_SENSITIVE_EXTENSIONS)
+SENSITIVE_PATTERNS = list(DEFAULT_SENSITIVE_PATTERNS)
+
 CHUNK_SIZE = 800  # chars per drawer
 CHUNK_OVERLAP = 100  # overlap between chunks
 MIN_CHUNK_SIZE = 50  # skip tiny chunks
@@ -221,6 +233,33 @@ def is_gitignored(path: Path, matchers: list, is_dir: bool = False) -> bool:
 def should_skip_dir(dirname: str) -> bool:
     """Skip known generated/cache directories before gitignore matching."""
     return dirname in SKIP_DIRS or dirname.endswith(".egg-info")
+
+
+def is_sensitive_file(
+    filepath: Path,
+    sensitive_filenames: set = None,
+    sensitive_extensions: set = None,
+    sensitive_patterns: list = None,
+) -> bool:
+    """Check if a file likely contains secrets, credentials, or keys."""
+    if sensitive_filenames is None:
+        sensitive_filenames = SENSITIVE_FILENAMES
+    if sensitive_extensions is None:
+        sensitive_extensions = SENSITIVE_EXTENSIONS
+    if sensitive_patterns is None:
+        sensitive_patterns = SENSITIVE_PATTERNS
+
+    filename = filepath.name.lower()
+    suffix = filepath.suffix.lower()
+
+    if filename in sensitive_filenames:
+        return True
+    if suffix in sensitive_extensions:
+        return True
+    for pattern in sensitive_patterns:
+        if pattern in filename:
+            return True
+    return False
 
 
 def normalize_include_paths(include_ignored: list) -> set:
@@ -501,13 +540,31 @@ def scan_project(
     project_dir: str,
     respect_gitignore: bool = True,
     include_ignored: list = None,
+    include_sensitive: bool = False,
 ) -> list:
-    """Return list of all readable file paths."""
+    """Return list of all readable file paths.
+
+    Args:
+        project_dir: Directory to scan.
+        respect_gitignore: Whether to respect .gitignore files.
+        include_ignored: Paths to force-include even if gitignored.
+        include_sensitive: If False (default), exclude files that may contain
+            secrets, credentials, private keys, or certificates. Set to True
+            to include these files (use with caution).
+    """
+    from .config import MempalaceConfig
+
     project_path = Path(project_dir).expanduser().resolve()
     files = []
     active_matchers = []
     matcher_cache = {}
     include_paths = normalize_include_paths(include_ignored)
+
+    # Load sensitive file patterns from config (allows user customization)
+    config = MempalaceConfig()
+    sensitive_filenames = config.sensitive_filenames
+    sensitive_extensions = config.sensitive_extensions
+    sensitive_patterns = config.sensitive_patterns
 
     for root, dirs, filenames in os.walk(project_path):
         root_path = Path(root)
@@ -548,6 +605,15 @@ def scan_project(
             if respect_gitignore and active_matchers and not force_include:
                 if is_gitignored(filepath, active_matchers, is_dir=False):
                     continue
+            # Skip sensitive files unless explicitly included
+            if not include_sensitive and not exact_force_include:
+                if is_sensitive_file(
+                    filepath,
+                    sensitive_filenames=sensitive_filenames,
+                    sensitive_extensions=sensitive_extensions,
+                    sensitive_patterns=sensitive_patterns,
+                ):
+                    continue
             files.append(filepath)
     return files
 
@@ -566,6 +632,7 @@ def mine(
     dry_run: bool = False,
     respect_gitignore: bool = True,
     include_ignored: list = None,
+    include_sensitive: bool = False,
 ):
     """Mine a project directory into the palace."""
 
@@ -579,6 +646,7 @@ def mine(
         project_dir,
         respect_gitignore=respect_gitignore,
         include_ignored=include_ignored,
+        include_sensitive=include_sensitive,
     )
     if limit > 0:
         files = files[:limit]
@@ -594,6 +662,8 @@ def mine(
         print("  DRY RUN — nothing will be filed")
     if not respect_gitignore:
         print("  .gitignore: DISABLED")
+    if include_sensitive:
+        print("  Sensitive: INCLUDED (secrets, keys, certs may be indexed)")
     if include_ignored:
         print(f"  Include: {', '.join(sorted(normalize_include_paths(include_ignored)))}")
     print(f"{'─' * 55}\n")

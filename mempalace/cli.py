@@ -64,10 +64,14 @@ def cmd_init(args):
 
 
 def cmd_mine(args):
-    palace_path = os.path.expanduser(args.palace) if args.palace else MempalaceConfig().palace_path
+    config = MempalaceConfig()
+    palace_path = os.path.expanduser(args.palace) if args.palace else config.palace_path
     include_ignored = []
     for raw in args.include_ignored or []:
         include_ignored.extend(part.strip() for part in raw.split(",") if part.strip())
+
+    # Use CLI flag if provided, otherwise fall back to config/env var
+    include_sensitive = args.include_sensitive if args.include_sensitive else config.include_sensitive
 
     if args.mode == "convos":
         from .convo_miner import mine_convos
@@ -93,6 +97,7 @@ def cmd_mine(args):
             dry_run=args.dry_run,
             respect_gitignore=not args.no_gitignore,
             include_ignored=include_ignored,
+            include_sensitive=include_sensitive,
         )
 
 
@@ -388,6 +393,12 @@ def main():
         action="append",
         default=[],
         help="Always scan these project-relative paths even if ignored; repeat or pass comma-separated paths",
+    )
+    p_mine.add_argument(
+        "--include-sensitive",
+        action="store_true",
+        help="Include sensitive files (secrets, keys, certs) that are excluded by default. "
+        "Can also be set via MEMPALACE_INCLUDE_SENSITIVE env var or config file.",
     )
     p_mine.add_argument(
         "--agent",

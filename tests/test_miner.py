@@ -6,7 +6,7 @@ from pathlib import Path
 import chromadb
 import yaml
 
-from mempalace.miner import mine, scan_project
+from mempalace.miner import mine, scan_project, is_sensitive_file
 
 
 def write_file(path: Path, content: str):
@@ -204,5 +204,79 @@ def test_scan_project_skip_dirs_still_apply_without_override():
         write_file(project_root / "main.py", "print('main')\n" * 20)
 
         assert scanned_files(project_root, respect_gitignore=False) == ["main.py"]
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+# =============================================================================
+# SENSITIVE FILE FILTERING TESTS
+# =============================================================================
+
+
+def test_is_sensitive_file():
+    """Test sensitive file detection."""
+    # Sensitive filenames
+    assert is_sensitive_file(Path(".env")) is True
+    assert is_sensitive_file(Path("credentials.json")) is True
+    assert is_sensitive_file(Path("id_rsa")) is True
+    # Sensitive extensions
+    assert is_sensitive_file(Path("server.pem")) is True
+    assert is_sensitive_file(Path("server.crt")) is True
+    # Sensitive patterns
+    assert is_sensitive_file(Path("api_key.txt")) is True
+    assert is_sensitive_file(Path("auth_token.json")) is True
+    # Normal files
+    assert is_sensitive_file(Path("README.md")) is False
+    assert is_sensitive_file(Path("main.py")) is False
+
+
+def test_scan_project_excludes_sensitive_files_by_default():
+    """Test that sensitive files are excluded by default."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        project_root = Path(tmpdir).resolve()
+
+        write_file(project_root / "main.py", "print('main')\n" * 20)
+        write_file(project_root / ".env", "SECRET_KEY=abc123\n" * 20)
+        write_file(project_root / "credentials.json", '{"key": "secret"}\n' * 20)
+
+        # Sensitive files should be excluded by default
+        assert scanned_files(project_root) == ["main.py"]
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_scan_project_can_include_sensitive_files():
+    """Test that sensitive files can be included with include_sensitive=True."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        project_root = Path(tmpdir).resolve()
+
+        write_file(project_root / "main.py", "print('main')\n" * 20)
+        write_file(project_root / ".env", "SECRET_KEY=abc123\n" * 20)
+
+        # With include_sensitive=True, .env should be included
+        files = scanned_files(project_root, include_sensitive=True)
+        assert ".env" in files
+        assert "main.py" in files
+    finally:
+        shutil.rmtree(tmpdir)
+
+
+def test_scan_project_force_include_overrides_sensitive_filter():
+    """Test that force-included files bypass the sensitive filter."""
+    tmpdir = tempfile.mkdtemp()
+    try:
+        project_root = Path(tmpdir).resolve()
+
+        write_file(project_root / "main.py", "print('main')\n" * 20)
+        write_file(project_root / ".env", "SECRET_KEY=abc123\n" * 20)
+        write_file(project_root / "credentials.json", '{"key": "secret"}\n' * 20)
+
+        # Force-include .env but not credentials.json
+        files = scanned_files(project_root, include_ignored=[".env"])
+        assert ".env" in files
+        assert "main.py" in files
+        assert "credentials.json" not in files
     finally:
         shutil.rmtree(tmpdir)

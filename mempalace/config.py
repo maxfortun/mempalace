@@ -61,6 +61,95 @@ DEFAULT_HALL_KEYWORDS = {
     "creative": ["game", "gameplay", "player", "app", "design", "art", "music", "story"],
 }
 
+# =============================================================================
+# SENSITIVE FILE DEFAULTS
+# =============================================================================
+# Files that may contain secrets, credentials, or private keys.
+# These are excluded by default to prevent accidental indexing of secrets.
+
+DEFAULT_SENSITIVE_FILENAMES = [
+    # Environment and config files with secrets
+    ".env",
+    ".env.local",
+    ".env.development",
+    ".env.production",
+    ".env.test",
+    ".env.staging",
+    ".envrc",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".docker/config.json",
+    # Credential files
+    "credentials",
+    "credentials.json",
+    "credentials.yaml",
+    "credentials.yml",
+    "secrets.json",
+    "secrets.yaml",
+    "secrets.yml",
+    "service-account.json",
+    "service_account.json",
+    # Private keys and certificates
+    "id_rsa",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "private.key",
+    "private.pem",
+    "server.key",
+    "client.key",
+    # AWS
+    "aws_credentials",
+    # Kubernetes
+    "kubeconfig",
+    # Database
+    "database.yml",
+    # Vault/secrets management
+    "vault.json",
+    "vault.yaml",
+    # Other sensitive
+    ".htpasswd",
+    ".pgpass",
+    "shadow",
+    "passwd",
+]
+
+# File extensions that typically contain sensitive data
+DEFAULT_SENSITIVE_EXTENSIONS = [
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx",
+    ".jks",
+    ".keystore",
+    ".cer",
+    ".crt",
+    ".der",
+]
+
+# Patterns in filenames that suggest sensitive content (case-insensitive)
+DEFAULT_SENSITIVE_PATTERNS = [
+    # Private keys
+    "private",
+    "secret",
+    # API keys
+    "apikey",
+    "api_key",
+    "api-key",
+    # Tokens
+    "token",
+    "auth",
+    # Credentials
+    "credential",
+    "password",
+    "passwd",
+    # Certificates
+    "cert",
+    "ssl",
+    "tls",
+]
+
 
 class MempalaceConfig:
     """Configuration manager for MemPalace.
@@ -122,6 +211,29 @@ class MempalaceConfig:
     def hall_keywords(self):
         """Mapping of hall names to keyword lists."""
         return self._file_config.get("hall_keywords", DEFAULT_HALL_KEYWORDS)
+
+    @property
+    def include_sensitive(self):
+        """Whether to include sensitive files during indexing (default: False)."""
+        env_val = os.environ.get("MEMPALACE_INCLUDE_SENSITIVE")
+        if env_val is not None:
+            return env_val.lower() in ("true", "1", "yes")
+        return self._file_config.get("include_sensitive", False)
+
+    @property
+    def sensitive_filenames(self):
+        """Filenames considered sensitive (e.g., .env, credentials.json)."""
+        return set(self._file_config.get("sensitive_filenames", DEFAULT_SENSITIVE_FILENAMES))
+
+    @property
+    def sensitive_extensions(self):
+        """File extensions considered sensitive (e.g., .pem, .key)."""
+        return set(self._file_config.get("sensitive_extensions", DEFAULT_SENSITIVE_EXTENSIONS))
+
+    @property
+    def sensitive_patterns(self):
+        """Patterns in filenames indicating sensitive content (e.g., secret, password)."""
+        return list(self._file_config.get("sensitive_patterns", DEFAULT_SENSITIVE_PATTERNS))
 
     def init(self):
         """Create config directory and write default config.json if it doesn't exist."""
